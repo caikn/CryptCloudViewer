@@ -10,7 +10,7 @@ struct ManageLocationsUIView: View {
                 ForEach(locations.preferences.order, id: \.self) { name in
                     if let location = locations.details[name] {
                         VStack(alignment: .leading, spacing: 8) {
-                            if name == "Local" {
+                            if LocationPreferences.isLocal(name) {
                                 LocationRowLabel(location: location)
                                 Text("Always visible")
                                     .font(.subheadline)

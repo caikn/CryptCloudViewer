@@ -342,11 +342,11 @@ public class CloudFactory {
     
     private let locationPreferences = LocationPreferencesStore(
         read: {
-            guard let data = try await CloudFactory.shared.readLocationKey("locationPreferences") else { return nil }
+            guard let data = try await CloudFactory.shared.readKeyChain(key: "locationPreferences") else { return nil }
             return try JSONDecoder().decode(LocationPreferences.self, from: data)
         },
         legacyVisible: {
-            guard let data = try await CloudFactory.shared.readLocationKey("showList") else { return nil }
+            guard let data = try await CloudFactory.shared.readKeyChain(key: "showList") else { return nil }
             guard let visible = try NSKeyedUnarchiver.unarchivedArrayOfObjects(ofClasses: [NSString.self], from: data) as? [String] else {
                 throw CocoaError(.coderReadCorrupt)
             }
@@ -362,7 +362,7 @@ public class CloudFactory {
     )
 
     // A locked/unavailable keychain is not a first launch: do not overwrite hidden state.
-    private func readLocationKey(_ key: String) async throws -> Data? {
+    private func readKeyChain(key: String) async throws -> Data? {
         try await Task.detached {
             let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                         kSecAttrAccount as String: key,
@@ -377,9 +377,9 @@ public class CloudFactory {
         }.value
     }
 
-    public func getLocationPreferences() async throws -> LocationPreferences {
+    public func syncLocationPreferences() async throws -> LocationPreferences {
         await initializationTask?.value
-        return try await locationPreferences.snapshot()
+        return try await locationPreferences.sync()
     }
 
     @discardableResult
@@ -433,6 +433,25 @@ public class CloudFactory {
         }
     }
     
+    public class func getServiceDisplayName(service: CloudStorages) -> String {
+        switch service {
+        case .GoogleDrive:
+            return "Google Drive"
+        case .DropBox:
+            return "Dropbox"
+        case .CryptCarotDAV:
+            return "CarotDAV"
+        case .CryptRclone:
+            return "rclone"
+        case .sftp:
+            return "SFTP"
+        case .Samba:
+            return "SMB"
+        default:
+            return getServiceName(service: service)
+        }
+    }
+
     public class func getServiceName(service: CloudStorages) -> String {
         switch service {
         case .GoogleDrive:
@@ -517,20 +536,23 @@ public class CloudFactory {
         await subject.send(storageList.count)
     }
     
+    private func storageMembershipDidChange() async {
+        await saveConfig()
+        guard initialized else { return }
+        do {
+            _ = try await syncLocationPreferences()
+        } catch {
+            os_log("Unable to save location preferences: %{public}@", log: log, type: .error, error.localizedDescription)
+        }
+        subject.send(0)
+    }
+
     public func newStorage(service: CloudStorages, tagname: String) async -> RemoteStorage? {
         if let p = await storageList.get()[tagname] {
             return p
         }
         await storageList.add(tagname, CloudFactory.createInstance(service: service, tagname: tagname))
-        await saveConfig()
-        if initialized {
-            do {
-                _ = try await getLocationPreferences()
-            } catch {
-                os_log("Unable to save location preferences: %{public}@", log: log, type: .error, error.localizedDescription)
-            }
-            subject.send(0)
-        }
+        await storageMembershipDidChange()
         return await storageList.get()[tagname]
     }
     
@@ -551,15 +573,7 @@ public class CloudFactory {
                 }
             }
         }
-        await saveConfig()
-        if initialized {
-            do {
-                _ = try await getLocationPreferences()
-            } catch {
-                os_log("Unable to save location preferences: %{public}@", log: log, type: .error, error.localizedDescription)
-            }
-            subject.send(0)
-        }
+        await storageMembershipDidChange()
     }
     
     public func delAllStorage() async {
@@ -576,25 +590,7 @@ public class CloudFactory {
     }
     
     func getKeyChain(key: String) async -> Data? {
-        return await Task.detached {
-            let dic: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
-                                      kSecAttrAccount as String: key,
-                                      kSecReturnData as String: kCFBooleanTrue as Any]
-            
-            var data: AnyObject?
-            let matchingStatus = withUnsafeMutablePointer(to: &data){
-                SecItemCopyMatching(dic as CFDictionary, UnsafeMutablePointer($0))
-            }
-            
-            if matchingStatus == errSecSuccess {
-                if let getData = data as? Data {
-                    return getData
-                }
-                return nil
-            } else {
-                return nil
-            }
-        }.value
+        try? await readKeyChain(key: key)
     }
     
     func getKeyChain(cond: String) async -> [String: Data] {

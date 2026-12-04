@@ -12,16 +12,21 @@ import os.log
 import SwiftUI
 import AuthenticationServices
 
+public struct BackingLocation: Equatable, Sendable {
+    public let storage: String
+    public let path: String?
+}
+
 public class ChildStorage: RemoteStorageBase {
     var baseRootStorage: String = ""
     var baseRootFileId: String = ""
     var baseRootFileChain: String = ""
 
-    public func backingLocation() async -> (storage: String, path: String?)? {
+    public func backingLocation() async -> BackingLocation? {
         guard !baseRootStorage.isEmpty else { return nil }
-        if baseRootFileId.isEmpty { return (baseRootStorage, "/") }
+        if baseRootFileId.isEmpty { return BackingLocation(storage: baseRootStorage, path: "/") }
         let item = await CloudFactory.shared.data.getData(storage: baseRootStorage, fileId: baseRootFileId)
-        return (baseRootStorage, item?.path)
+        return BackingLocation(storage: baseRootStorage, path: item?.path)
     }
     
     public init(name: String) async {

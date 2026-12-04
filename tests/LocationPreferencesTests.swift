@@ -47,20 +47,20 @@ private func store(_ disk: Disk) -> LocationPreferencesStore {
     static func main() async throws {
         let names = ["Local", "Parent", "Encrypted", "Other"]
         let freshDisk = try Disk(names: names)
-        let fresh = try await store(freshDisk).snapshot()
+        let fresh = try await store(freshDisk).sync()
         assert(fresh.order == names.sorted() && fresh.visible == names.sorted())
 
         let disk = try Disk(names: names, legacy: ["Other", "Parent", "Other", "Gone"])
         let preferences = store(disk)
-        let migrated = try await preferences.snapshot()
+        let migrated = try await preferences.sync()
         assert(migrated.order == ["Other", "Parent", "Encrypted", "Local"])
         assert(migrated.visible == ["Other", "Parent", "Local"])
-        check(try await store(disk).snapshot() == migrated)
+        check(try await store(disk).sync() == migrated)
 
         let emptyDisk = try Disk(names: names, legacy: [])
-        check(try await store(emptyDisk).snapshot().visible == ["Local"])
+        check(try await store(emptyDisk).sync().visible == ["Local"])
         let noLocalDisk = try Disk(names: ["Parent"], legacy: [])
-        check(try await store(noLocalDisk).snapshot().visible.isEmpty)
+        check(try await store(noLocalDisk).sync().visible.isEmpty)
 
         let order = ["Encrypted", "Local", "Parent", "Other"]
         _ = try await preferences.update { $0.reorder(order) }
@@ -74,50 +74,76 @@ private func store(_ disk: Disk) -> LocationPreferencesStore {
         _ = try await preferences.update { value in
             for name in names { value.setVisible(name, false) }
         }
-        check(try await store(disk).snapshot().visible == ["Local"])
+        check(try await store(disk).sync().visible == ["Local"])
         await disk.setNames(names + ["New"])
-        let added = try await preferences.snapshot()
+        let added = try await preferences.sync()
         assert(added.order == order + ["New"] && added.visible == ["Local", "New"])
         await disk.setNames(["Local", "Encrypted", "Other", "New"])
-        let deleted = try await store(disk).snapshot()
+        let deleted = try await store(disk).sync()
         assert(!deleted.order.contains("Parent") && deleted.visible == ["Local", "New"])
 
         // Concurrent updates must preserve each other's membership changes.
         let concurrentDisk = try Disk(names: names)
         let concurrent = store(concurrentDisk)
-        _ = try await concurrent.snapshot()
+        _ = try await concurrent.sync()
         try await withThrowingTaskGroup(of: Void.self) { group in
             for name in names.filter({ $0 != "Local" }) {
                 group.addTask { _ = try await concurrent.update { $0.setVisible(name, false) } }
             }
             try await group.waitForAll()
         }
-        check(try await store(concurrentDisk).snapshot().visible == ["Local"])
+        check(try await store(concurrentDisk).sync().visible == ["Local"])
         _ = try await concurrent.update { $0.setVisible("Parent", true) }
-        check(try await store(concurrentDisk).snapshot().visible == ["Local", "Parent"])
+        check(try await store(concurrentDisk).sync().visible == ["Local", "Parent"])
 
-        let beforeFailure = try await preferences.snapshot()
+        let beforeFailure = try await preferences.sync()
         await disk.setFailWrite(true)
         do {
             _ = try await preferences.update { $0.setVisible("Other", true) }
             assertionFailure("Write failure was swallowed")
         } catch TestFailure.write { }
         await disk.setFailWrite(false)
-        check(try await store(disk).snapshot() == beforeFailure)
+        check(try await store(disk).sync() == beforeFailure)
         let writes = await disk.writes
         await disk.setFailRead(true)
         do {
-            _ = try await preferences.snapshot()
+            _ = try await preferences.sync()
             assertionFailure("Read failure was treated as missing preferences")
         } catch TestFailure.read { }
         check(await disk.writes == writes)
         await disk.setFailRead(false)
-        check(try await preferences.snapshot() == beforeFailure)
+        check(try await preferences.sync() == beforeFailure)
 
         let malformed = LocationPreferences(order: ["Parent", "Parent", "Gone"], visible: ["Parent", "Gone"])
             .normalized(names: ["Local", "Parent", "Other"])
         assert(malformed.order == ["Parent", "Local", "Other"])
         assert(malformed.visible == malformed.order)
+
+        let pinDisk = try Disk(names: names, legacy: ["Other", "Parent"])
+        let pinStore = store(pinDisk)
+        _ = try await pinStore.sync()
+        check(await pinDisk.writes == 1)
+        _ = try await pinStore.sync()
+        check(await pinDisk.writes == 1)
+        await pinDisk.setNames(names + ["Fresh"])
+        _ = try await pinStore.sync()
+        check(await pinDisk.writes == 2)
+        await pinDisk.setNames(names)
+        _ = try await pinStore.sync()
+        check(await pinDisk.writes == 3)
+
+        check(LocationPreferences.isLocal("Local"))
+        check(!LocationPreferences.isLocal("local"))
+        check(!LocationPreferences.isLocal("Parent"))
+
+        let localDisk = try Disk(names: ["Local", "Parent"])
+        let localStore = store(localDisk)
+        check(try await localStore.sync().visible.contains("Local"))
+        let afterHideLocal = try await localStore.update { $0.setVisible("Local", false) }
+        check(afterHideLocal.visible.contains("Local"))
+        let afterHideParent = try await localStore.update { $0.setVisible("Parent", false) }
+        check(!afterHideParent.visible.contains("Parent") && afterHideParent.visible.contains("Local"))
+
         print("PASS: default/migration, empty visibility, Local policy, reorder/restore, relaunch, add/delete, concurrent mutations, read/write failures, normalization")
     }
 }

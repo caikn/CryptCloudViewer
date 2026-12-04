@@ -5,20 +5,8 @@ import RemoteCloud
 struct LocationDetails: Identifiable {
     let name: String
     let provider: CloudStorages
-    let backing: (storage: String, path: String?)?
+    let backing: BackingLocation?
     var id: String { name }
-
-    var providerName: String {
-        switch provider {
-        case .GoogleDrive: return "Google Drive"
-        case .DropBox: return "Dropbox"
-        case .CryptCarotDAV: return "CarotDAV"
-        case .CryptRclone: return "rclone"
-        case .sftp: return "SFTP"
-        case .Samba: return "SMB"
-        default: return CloudFactory.getServiceName(service: provider)
-        }
-    }
 }
 
 @MainActor final class LocationListModel: ObservableObject {
@@ -47,7 +35,7 @@ struct LocationDetails: Identifiable {
         refreshVersion += 1
         let version = refreshVersion
         do {
-            let saved = try await CloudFactory.shared.getLocationPreferences()
+            let saved = try await CloudFactory.shared.syncLocationPreferences()
             let storages = await CloudFactory.shared.storageList.get()
             var rows: [String: LocationDetails] = [:]
             for name in saved.order {
@@ -85,7 +73,7 @@ struct LocationDetails: Identifiable {
     }
 
     func setVisible(_ name: String, _ visible: Bool) {
-        guard name != "Local" else { return }
+        guard !LocationPreferences.isLocal(name) else { return }
         perform { try await CloudFactory.shared.setLocationVisible(name, visible: visible) }
     }
 
@@ -96,13 +84,13 @@ struct LocationDetails: Identifiable {
     }
 
     func showActions(for name: String) {
-        guard name != "Local" else { return }
+        guard !LocationPreferences.isLocal(name) else { return }
         selectedLocation = name
         showingActions = true
     }
 
     func logoutSelected() {
-        guard let name = selectedLocation, name != "Local" else { return }
+        guard let name = selectedLocation, !LocationPreferences.isLocal(name) else { return }
         perform { await CloudFactory.shared.delStorage(tagname: name) }
     }
 
@@ -127,7 +115,7 @@ struct LocationRowLabel: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: location.name)
                     .font(.headline)
-                Text(verbatim: location.providerName)
+                Text(verbatim: CloudFactory.getServiceDisplayName(service: location.provider))
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                 if let backing = location.backing {

@@ -9,6 +9,10 @@ public struct LocationPreferences: Codable, Equatable, Sendable {
         self.visible = visible
     }
 
+    public static func isLocal(_ name: String) -> Bool {
+        name == "Local"
+    }
+
     public static func migrating(visible: [String]?, names: [String]) -> Self {
         let initial = visible ?? names.sorted()
         return Self(order: initial + names.sorted(), visible: initial)
@@ -23,12 +27,12 @@ public struct LocationPreferences: Codable, Equatable, Sendable {
         let newOrder = known + added
         var shown = Set(visible)
         if showNew { shown.formUnion(added) }
-        if available.contains("Local") { shown.insert("Local") }
+        shown.formUnion(available.filter(Self.isLocal))
         return Self(order: newOrder, visible: newOrder.filter { shown.contains($0) })
     }
 
     public mutating func setVisible(_ name: String, _ isVisible: Bool) {
-        guard name != "Local", order.contains(name) else { return }
+        guard !Self.isLocal(name), order.contains(name) else { return }
         var shown = Set(visible)
         if isVisible { shown.insert(name) } else { shown.remove(name) }
         visible = order.filter { shown.contains($0) }
@@ -90,7 +94,9 @@ public actor LocationPreferencesStore {
         return value
     }
 
-    public func snapshot() async throws -> LocationPreferences {
+    // Reads the current record, applying and persisting migration or normalization
+    // when they change the stored value. May write even without a caller mutation.
+    public func sync() async throws -> LocationPreferences {
         try await update { _ in }
     }
 }

@@ -158,7 +158,7 @@ struct MainUIView: View {
                                 LocationRowLabel(location: location)
                             }
                             .swipeActions {
-                                if name != "Local" {
+                                if !LocationPreferences.isLocal(name) {
                                     Button("Delete", role: .destructive) {
                                         locations.showActions(for: name)
                                     }
