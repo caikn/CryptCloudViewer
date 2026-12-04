@@ -277,11 +277,14 @@ public class CloudFactory {
     }
     public var storageList = StorageList()
     
+    private var initializationTask: Task<Void, Never>?
+
     private init() {
-        Task {
+        initializationTask = Task {
             await initializeDatabase()
-            initiaize.send(true)
             initialized = true
+            initiaize.send(true)
+            subject.send(0)
         }
     }
     
@@ -337,29 +340,62 @@ public class CloudFactory {
     public let mark = PlayMark()
     public let cache = FileCache()
     
-    public func getShowList() async -> [String] {
-        if let data = await getKeyChain(key: "showList"), let a = try? NSKeyedUnarchiver.unarchivedArrayOfObjects(ofClasses: [NSString.self], from: data) as? [String] {
-            return a
+    private let locationPreferences = LocationPreferencesStore(
+        read: {
+            guard let data = try await CloudFactory.shared.readLocationKey("locationPreferences") else { return nil }
+            return try JSONDecoder().decode(LocationPreferences.self, from: data)
+        },
+        legacyVisible: {
+            guard let data = try await CloudFactory.shared.readLocationKey("showList") else { return nil }
+            guard let visible = try NSKeyedUnarchiver.unarchivedArrayOfObjects(ofClasses: [NSString.self], from: data) as? [String] else {
+                throw CocoaError(.coderReadCorrupt)
+            }
+            return visible
+        },
+        names: { await CloudFactory.shared.storages() },
+        write: { preferences in
+            let data = try JSONEncoder().encode(preferences)
+            guard await CloudFactory.shared.setKeyChain(key: "locationPreferences", data: data) else {
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(errSecIO))
+            }
         }
-        return await storages()
+    )
+
+    // A locked/unavailable keychain is not a first launch: do not overwrite hidden state.
+    private func readLocationKey(_ key: String) async throws -> Data? {
+        try await Task.detached {
+            let query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                        kSecAttrAccount as String: key,
+                                        kSecReturnData as String: true]
+            var result: CFTypeRef?
+            let status = SecItemCopyMatching(query as CFDictionary, &result)
+            if status == errSecItemNotFound { return nil }
+            guard status == errSecSuccess, let data = result as? Data else {
+                throw NSError(domain: NSOSStatusErrorDomain, code: Int(status))
+            }
+            return data
+        }.value
     }
-    
-    public func setShowList(_ list: [String]) async {
-        if list.isEmpty {
-            let _ = await delKeyChain(key: "showList")
-        }
-        else {
-            var newList: [String] = []
-            for listItem in list {
-                if !newList.contains(listItem) {
-                    newList.append(listItem)
-                }
-            }
-            if let rData = try? NSKeyedArchiver.archivedData(withRootObject: newList, requiringSecureCoding: true) {
-                let _ = await setKeyChain(key: "showList", data: rData)
-            }
-        }
+
+    public func getLocationPreferences() async throws -> LocationPreferences {
+        await initializationTask?.value
+        return try await locationPreferences.snapshot()
+    }
+
+    @discardableResult
+    public func setLocationVisible(_ name: String, visible: Bool) async throws -> LocationPreferences {
+        await initializationTask?.value
+        let value = try await locationPreferences.update { $0.setVisible(name, visible) }
         subject.send(0)
+        return value
+    }
+
+    @discardableResult
+    public func setLocationOrder(_ order: [String]) async throws -> LocationPreferences {
+        await initializationTask?.value
+        let value = try await locationPreferences.update { $0.reorder(order) }
+        subject.send(0)
+        return value
     }
     
     public func getIcon(service: CloudStorages) -> UIImage? {
@@ -488,7 +524,12 @@ public class CloudFactory {
         await storageList.add(tagname, CloudFactory.createInstance(service: service, tagname: tagname))
         await saveConfig()
         if initialized {
-            await setShowList(getShowList() + [tagname])
+            do {
+                _ = try await getLocationPreferences()
+            } catch {
+                os_log("Unable to save location preferences: %{public}@", log: log, type: .error, error.localizedDescription)
+            }
+            subject.send(0)
         }
         return await storageList.get()[tagname]
     }
@@ -511,7 +552,14 @@ public class CloudFactory {
             }
         }
         await saveConfig()
-        await setShowList(getShowList().filter({ $0 != tagname }))
+        if initialized {
+            do {
+                _ = try await getLocationPreferences()
+            } catch {
+                os_log("Unable to save location preferences: %{public}@", log: log, type: .error, error.localizedDescription)
+            }
+            subject.send(0)
+        }
     }
     
     public func delAllStorage() async {
@@ -636,8 +684,7 @@ public class CloudFactory {
         return await Task.detached {
             let dic: [String: Any] = [
                 kSecClass as String: kSecClassGenericPassword,
-                kSecAttrAccount as String: key,
-                kSecValueData as String: data
+                kSecAttrAccount as String: key
             ]
             
             var itemAddStatus: OSStatus?
@@ -645,7 +692,9 @@ public class CloudFactory {
             
             if matchingStatus == errSecItemNotFound {
                 // 保存
-                itemAddStatus = SecItemAdd(dic as CFDictionary, nil)
+                var attributes = dic
+                attributes[kSecValueData as String] = data
+                itemAddStatus = SecItemAdd(attributes as CFDictionary, nil)
             } else if matchingStatus == errSecSuccess {
                 // 更新
                 itemAddStatus = SecItemUpdate(dic as CFDictionary, [kSecValueData as String: data] as CFDictionary)

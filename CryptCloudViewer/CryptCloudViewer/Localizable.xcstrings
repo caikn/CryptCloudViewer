@@ -1115,6 +1115,71 @@
         }
       }
     },
+    "Always visible" : {
+      "localizations" : {
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "常に表示" } }
+      }
+    },
+    "Backing location: %@" : {
+      "localizations" : {
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "保存先：%@" } }
+      }
+    },
+    "Browse" : {
+      "localizations" : {
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ブラウズ" } }
+      }
+    },
+    "Hidden locations stay connected. Use Edit to reorder locations, including hidden ones. Local is always visible." : {
+      "localizations" : {
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "非表示にしても接続は維持されます。「編集」で非表示の場所も含めて並べ替えられます。Localは常に表示されます。" } }
+      }
+    },
+    "Locations" : {
+      "localizations" : {
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "場所" } }
+      }
+    },
+    "Location preferences could not be loaded or saved. Your last saved visibility and order have been kept. Try again when the device is unlocked." : {
+      "localizations" : {
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "場所の設定を読み込み、または保存できませんでした。最後に保存した表示状態と順序は維持されています。デバイスのロックを解除してから再試行してください。" } }
+      }
+    },
+    "Lock" : {
+      "localizations" : {
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ロック" } }
+      }
+    },
+    "Manage" : {
+      "localizations" : {
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "管理" } }
+      }
+    },
+    "Manage %@" : {
+      "localizations" : {
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "%@を管理" } }
+      }
+    },
+    "Manage locations" : {
+      "localizations" : {
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "場所を管理" } }
+      }
+    },
+    "Retry" : {
+      "localizations" : {
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "再試行" } }
+      }
+    },
+    "Show or hide this location in Browse." : {
+      "localizations" : {
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "ブラウズでこの場所を表示または非表示にします。" } }
+      }
+    },
+    "Unable to save locations" : {
+      "localizations" : {
+        "ja" : { "stringUnit" : { "state" : "translated", "value" : "場所の設定を保存できません" } }
+      }
+    },
     "Root" : {
       "shouldTranslate" : false
     },

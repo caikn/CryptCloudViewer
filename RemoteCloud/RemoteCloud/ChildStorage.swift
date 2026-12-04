@@ -16,6 +16,13 @@ public class ChildStorage: RemoteStorageBase {
     var baseRootStorage: String = ""
     var baseRootFileId: String = ""
     var baseRootFileChain: String = ""
+
+    public func backingLocation() async -> (storage: String, path: String?)? {
+        guard !baseRootStorage.isEmpty else { return nil }
+        if baseRootFileId.isEmpty { return (baseRootStorage, "/") }
+        let item = await CloudFactory.shared.data.getData(storage: baseRootStorage, fileId: baseRootFileId)
+        return (baseRootStorage, item?.path)
+    }
     
     public init(name: String) async {
         super.init()
