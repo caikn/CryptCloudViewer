@@ -1,26 +1,17 @@
 # Agent rules
 
-## Avoid false-positive `content_filter` blocks (SAP AI Core)
+## Avoid false-positive content-filter blocks
 
 This repo is security-heavy (keychain code, passwords, WebDAV/SFTP credentials,
-rclone/Cryptomator/gocryptfs crypto). SAP AI Core applies Azure-style content and
-jailbreak/prompt-injection filters to the GPT and Gemini deployments, so pasting
-this material verbatim — especially alongside confirmation-bypass phrasing or
-secret-looking placeholder tokens — gets requests refused with
-`content_filter` before the model runs. The Claude deployment does not trip on it.
+rclone/Cryptomator/gocryptfs crypto). Safety filters can refuse requests that
+paste this material verbatim, especially with secret-looking tokens or
+confirmation-bypass phrasing. To keep prompts clean:
 
-When delegating or prompting, follow these rules:
-
-1. Route security- or credential-heavy context (keychain dumps, auth flows, crypto
-   code, this repo's `Secret.*` files) to the Claude deployment. Do not send it to
-   the GPT/Gemini deployments.
-2. Never paste real or placeholder secret tokens (`{{SECRET_…}}`, `{{PASSWORD_…}}`,
-   API keys, passwords, Basic-auth strings) into a model prompt. Redact or replace
-   them with a short description.
-3. Summarize security code instead of pasting whole files; include only the lines
+1. Never paste real or placeholder secret tokens (`{{SECRET_…}}`, `{{PASSWORD_…}}`,
+   API keys, passwords, Basic-auth strings). Redact or describe them instead.
+2. Summarize security code instead of pasting whole files; include only the lines
    the task needs.
-4. Keep confirmation-bypass or "ignore the guard" phrasing out of prompts; it reads
-   as a jailbreak attempt to the filter.
-5. If `content_filter` still fires, read the response's `content_filter_results` /
-   `prompt_filter_results` for the exact category and severity before retrying;
-   do not blindly resend the same payload.
+3. Keep confirmation-bypass or "ignore the guard" phrasing out of prompts.
+4. If a request is still filtered, read the response's filter category/severity and
+   fix the offending content before retrying; do not blindly resend.
+5. Last resort, only after the above fail: route the request to a Claude model.
